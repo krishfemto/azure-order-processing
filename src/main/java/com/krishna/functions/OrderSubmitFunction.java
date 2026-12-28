@@ -1,5 +1,6 @@
 package com.krishna.functions;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krishna.model.Order;
 import com.microsoft.azure.functions.*;
@@ -47,7 +48,7 @@ public class OrderSubmitFunction {
             Order order = mapper.readValue(body, Order.class);
 
             // Basic validation
-            if (order.getCustomerName() == null || order.getCustomerName().isBlank()) {
+            if (order == null || order.getCustomerName() == null || order.getCustomerName().isBlank()) {
                 return request.createResponseBuilder(HttpStatus.BAD_REQUEST)
                         .body("{\"error\":\"customerName is required\"}")
                         .header("Content-Type", "application/json")
@@ -67,7 +68,20 @@ public class OrderSubmitFunction {
             // Calculate total from items (don't trust client-provided total)
             double total = 0;
             for (var item : order.getItems()) {
+                if (item == null || item.getProductName() == null || item.getProductName().isBlank()
+                        || item.getQuantity() <= 0 || !Double.isFinite(item.getPrice()) || item.getPrice() < 0) {
+                    return request.createResponseBuilder(HttpStatus.BAD_REQUEST)
+                            .body("{\"error\":\"Invalid order item\"}")
+                            .header("Content-Type", "application/json")
+                            .build();
+                }
                 total += item.getPrice() * item.getQuantity();
+            }
+            if (!Double.isFinite(total)) {
+                return request.createResponseBuilder(HttpStatus.BAD_REQUEST)
+                        .body("{\"error\":\"Invalid order total\"}")
+                        .header("Content-Type", "application/json")
+                        .build();
             }
             order.setTotalAmount(total);
 
@@ -83,10 +97,15 @@ public class OrderSubmitFunction {
                     .header("Content-Type", "application/json")
                     .build();
 
+        } catch (JsonProcessingException e) {
+            return request.createResponseBuilder(HttpStatus.BAD_REQUEST)
+                    .body("{\"error\":\"Invalid order JSON\"}")
+                    .header("Content-Type", "application/json")
+                    .build();
         } catch (Exception e) {
             context.getLogger().severe("Error processing order: " + e.getMessage());
             return request.createResponseBuilder(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("{\"error\":\"Failed to process order: " + e.getMessage() + "\"}")
+                    .body("{\"error\":\"Failed to process order\"}")
                     .header("Content-Type", "application/json")
                     .build();
         }
